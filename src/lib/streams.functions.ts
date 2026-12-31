@@ -90,11 +90,6 @@ const LIVE_TAIL_MS = 6 * 60 * 60 * 1000;
 export const isLive = (date: number, now = Date.now()) =>
   now >= date - LIVE_LEAD_MS && now <= date + LIVE_TAIL_MS;
 
-async function getLiveMatches(): Promise<Match[]> {
-  const now = Date.now();
-  return (await getAllMatches()).filter((m) => isLive(m.date, now));
-}
-
 const STREAMS_TTL_MS = 30_000;
 const streamsCache = new Map<string, { at: number; data: Stream[] }>();
 
@@ -145,24 +140,23 @@ export const listSourceSchedule = createServerFn({ method: "GET" })
 
 export const listSchedule = createServerFn({ method: "GET" }).handler(
   async (): Promise<Schedule> => {
-    const now = Date.now();
-    const all = await getAllMatches();
-    const live = all.filter((m) => isLive(m.date, now)).sort((a, b) => a.date - b.date);
-    const upcoming = all
-      .filter((m) => m.date - LIVE_LEAD_MS > now)
-      .sort((a, b) => a.date - b.date)
-      .slice(0, 48);
-    return { live, upcoming };
+    const { alternateSchedule } = await import("./alternate-sources.server");
+    return alternateSchedule(sourceCode(undefined));
   },
 );
 
-export const listLiveMatches = createServerFn({ method: "GET" }).handler(async () =>
-  getLiveMatches(),
-);
+export const listLiveMatches = createServerFn({ method: "GET" }).handler(async () => {
+  const { alternateSchedule } = await import("./alternate-sources.server");
+  return (await alternateSchedule(sourceCode(undefined))).live;
+});
 
 export const listStreams = createServerFn({ method: "GET" })
   .inputValidator(validateRef)
-  .handler(async ({ data }) => getStreams(data.source, data.id));
+  .handler(async ({ data }) => {
+    if (data.source === "strmfree") return getStreams(data.source, data.id);
+    const { alternateEvent } = await import("./alternate-sources.server");
+    return (await alternateEvent(sourceCode(data.source), data.id)).streams;
+  });
 
 /**
  * All playable streams for THIS event only.
@@ -229,28 +223,33 @@ export async function runHealthCheck(): Promise<HealthReport> {
   const repairs: string[] = [];
 
   let matches: Match[] = [];
+  let live: Match[] = [];
   try {
-    rawCache = undefined;
-    matches = await getAllMatches();
-    const live = matches.filter((m) => m.sources?.length && isLive(m.date));
+    const { alternateSchedule } = await import("./alternate-sources.server");
+    const schedule = await alternateSchedule(sourceCode(undefined));
+    live = schedule.live;
+    matches = [...live, ...schedule.upcoming];
     checks.push({
-      name: "Live events feed",
+      name: "PPV live events feed",
       ok: matches.length > 0,
       detail: `${matches.length} scheduled events, ${live.length} live right now`,
     });
-    repairs.push("Refreshed the events cache.");
+    repairs.push("Fetched fresh PPV listings.");
   } catch (e) {
-    checks.push({ name: "Live events feed", ok: false, detail: String(e) });
+    checks.push({ name: "PPV live events feed", ok: false, detail: String(e) });
   }
 
   // Sample a handful of live events and confirm playable streams come back.
-  const sample = matches.filter((m) => m.sources?.length && isLive(m.date)).slice(0, 5);
+  const sample = live.filter((m) => m.sources?.length).slice(0, 5);
   let playable = 0;
   for (const m of sample) {
     const first = m.sources[0];
     if (!first) continue;
-    const streams = await getStreams(first.source, first.id);
-    if (streams.some((s) => s.embedUrl)) playable++;
+    try {
+      const { alternateEvent } = await import("./alternate-sources.server");
+      const { streams } = await alternateEvent(sourceCode(first.source), first.id);
+      if (streams.some((s) => s.embedUrl)) playable++;
+    } catch { /* The report records unsuccessful samples below. */ }
   }
   if (sample.length) {
     checks.push({

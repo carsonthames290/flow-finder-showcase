@@ -7,10 +7,11 @@ export const SOURCE_CATALOG = {
 } as const;
 
 export type SourceCode = keyof typeof SOURCE_CATALOG;
-export const ALTERNATE_CODES = ["tim", "pit", "daddy", "ppv"] as const;
+export const DEFAULT_SOURCE: SourceCode = "ppv";
+export const ALTERNATE_CODES = ["tim", "pit", "daddy", "ppv", "strmfree"] as const;
 export function sourceCode(value: unknown): SourceCode {
   return typeof value === "string" && Object.hasOwn(SOURCE_CATALOG, value)
-    ? value as SourceCode : "strmfree";
+    ? value as SourceCode : DEFAULT_SOURCE;
 }
 export function searchCode(value: string): SourceCode | undefined {
   const normalized = value.trim().toLowerCase();

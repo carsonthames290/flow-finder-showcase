@@ -3,7 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Check, MonitorUp, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listSourceSchedule, posterUrl, badgeUrl, type Match, type Schedule } from "@/lib/streams.functions";
-import { ALTERNATE_CODES, SOURCE_CATALOG, sourceCode, searchCode, matchesSearch, type SourceCode } from "@/lib/source-catalog";
+import { ALTERNATE_CODES, DEFAULT_SOURCE, SOURCE_CATALOG, sourceCode, searchCode, matchesSearch, type SourceCode } from "@/lib/source-catalog";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { source?: SourceCode | undefined; q?: string | undefined } => ({
@@ -149,7 +149,7 @@ function Home() {
     setQuery("");
     setCategory("all");
     setSelected([]);
-    try { await navigate({ to: "/", search: code === "strmfree" ? {} : { source: code } }); }
+    try { await navigate({ to: "/", search: code === DEFAULT_SOURCE ? {} : { source: code } }); }
     finally { setSwitching(false); }
   };
   const submitSearch = (event: FormEvent) => {
@@ -195,8 +195,8 @@ function Home() {
 
       <section className="mx-auto max-w-6xl px-4 py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-4xl sm:text-5xl">{activeSource === "strmfree" ? "Every game. One place." : `LiveCast · ${provider.name}`}</h1>
-          {activeSource !== "strmfree" && <Button variant="outline" onClick={() => void switchSource("strmfree")} disabled={switching}>Back to main LiveCast</Button>}
+          <h1 className="text-4xl sm:text-5xl">{activeSource === DEFAULT_SOURCE ? "Every game. One place." : `LiveCast · ${provider.name}`}</h1>
+          {activeSource !== DEFAULT_SOURCE && <Button variant="outline" onClick={() => void switchSource(DEFAULT_SOURCE)} disabled={switching}>Back to main LiveCast</Button>}
         </div>
         <p className="mt-2 max-w-xl text-sm text-muted-foreground">
           {provider.name} · Live sports
@@ -283,7 +283,7 @@ function Home() {
               System health
             </Link>
           </p>
-          {activeSource === "strmfree" && <div className="mt-6 border-t border-border pt-5">
+          {activeSource === DEFAULT_SOURCE && <div className="mt-6 border-t border-border pt-5">
             <h2 className="text-lg text-foreground">Secret source codes</h2>
             <div className="mt-3 flex flex-wrap gap-3">
               {ALTERNATE_CODES.map((code) => <Button key={code} variant="outline" size="sm" disabled={switching} onClick={() => void switchSource(code)}><span className="font-mono text-primary">{code}</span><span>{SOURCE_CATALOG[code].url.replace("https://", "")}</span></Button>)}

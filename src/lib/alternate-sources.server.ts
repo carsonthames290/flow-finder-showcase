@@ -1,6 +1,7 @@
 import type { Match, Stream, Schedule } from "./streams.functions";
 import { SOURCE_CATALOG, type SourceCode } from "./source-catalog";
 import { load } from "cheerio/slim";
+import { normalizePPV, ppvSchedule, ppvStreams } from "./ppv-sources";
 
 const cache = new Map<string, { at: number; data: unknown }>();
 export async function readSource<T>(url: string): Promise<T> {
@@ -21,12 +22,14 @@ const pitMatch = (program: PitProgram): Match => ({
   poster: program.background?.replace(/^http:/, "https:") ?? null, sources: [{ source: "pit", id: String(program.programId) }],
 });
 
-type PPVStream = { id: number; name: string; category_name: string; poster?: string; starts_at: number; ends_at: number; always_live: number; iframe: string; locale?: string; viewers?: string | number };
 async function ppvRows() {
-  const response = await readSource<{ streams: { streams: PPVStream[] }[] }>("https://api.ppv.st/api/streams");
-  return response.streams.flatMap((category) => category.streams).filter((stream) => stream.iframe);
+  // Read afresh per request: a stale listing can hide games that just went live.
+  const response = await fetch("https://api.ppv.st/api/streams", {
+    headers: { accept: "application/json" }, signal: AbortSignal.timeout(12_000), cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`PPV listings unavailable (${response.status})`);
+  return normalizePPV(await response.json());
 }
-const ppvMatch = (stream: PPVStream): Match => ({ id: String(stream.id), title: stream.name, category: stream.category_name, date: stream.always_live ? Date.now() : stream.starts_at * 1000, poster: stream.poster ?? null, sources: [{ source: "ppv", id: String(stream.id) }] });
 
 type DaddyEvent = { match: Match; paths: string[]; live: boolean };
 async function daddyRows(): Promise<DaddyEvent[]> {
@@ -78,9 +81,7 @@ export async function alternateSchedule(source: SourceCode): Promise<Schedule> {
     return { live: response.data.live.map(pitMatch), upcoming: response.data.upcoming.map(pitMatch) };
   }
   if (source === "ppv") {
-    const now = Date.now() / 1000;
-    const rows = await ppvRows();
-    return { live: rows.filter((r) => r.always_live || (r.starts_at <= now && r.ends_at > now)).map(ppvMatch), upcoming: rows.filter((r) => !r.always_live && r.starts_at > now).sort((a, b) => a.starts_at - b.starts_at).map(ppvMatch) };
+    return ppvSchedule(await ppvRows());
   }
   if (source === "daddy") {
     const rows = await daddyRows();
@@ -104,8 +105,8 @@ export async function alternateEvent(source: SourceCode, id: string): Promise<{ 
     };
   }
   if (source === "ppv") {
-    const row = (await ppvRows()).find((stream) => String(stream.id) === id);
-    return { title: row?.name ?? null, category: row?.category_name ?? null, streams: row && /^https:\/\//.test(row.iframe) ? [{ id, source, streamNo: 1, embedUrl: row.iframe, language: row.locale ?? "Live", hd: false, viewers: Number(row.viewers) || 0 }] : [] };
+    const row = (await ppvRows()).find((stream) => stream.id === id);
+    return { title: row?.name ?? null, category: row?.category ?? null, streams: row ? ppvStreams(row) : [] };
   }
   if (source === "daddy") {
     const row = (await daddyRows()).find((event) => event.match.id === id);
